@@ -31,9 +31,13 @@ class PetWindow(QWidget):
         self.frame_interval_seconds = 1 / 60
         self.gravity_elapsed = QElapsedTimer()
         self.walk_elapsed = QElapsedTimer()
+        self.greeting_elapsed = QElapsedTimer()
+        self.greeting_frame = 0
+        self.is_greeting = False
         self.physics = PetPhysics()
         self.chat_box = ChatBox()
         self.chat_box.chat_closed.connect(self.resume_autonomous_movement)
+        self.chat_box.message_sent.connect(self.handle_chat_message)
         self.current_hurtboxes: tuple[tuple[int, int, int, int], ...] = ()
         self.sprite_crop_offset = (0, 0)
 
@@ -57,6 +61,17 @@ class PetWindow(QWidget):
             pixmap.transformed(horizontal_flip)
             for pixmap in self.walk_pixmaps
         )
+        self.greeting_pixmaps = tuple(
+            self.crop_transparent_pixels(
+                QPixmap(str(SPRITE_FRAMES_DIR / "greeting" / filename))
+            )
+            for filename in ("hello-1.png", "hello-2.png")
+        )
+        horizontal_flip = QTransform().scale(-1, 1)
+        self.left_greeting_pixmaps = tuple(
+            pixmap.transformed(horizontal_flip)
+            for pixmap in self.greeting_pixmaps
+        )
         self.set_idle_sprite()
         self.align_to_taskbar()
 
@@ -71,6 +86,15 @@ class PetWindow(QWidget):
         self.gravity_timer = QTimer(self)
         self.gravity_timer.setInterval(16)
         self.gravity_timer.timeout.connect(self.apply_gravity)
+
+        self.greeting_timer = QTimer(self)
+        self.greeting_timer.setInterval(500)
+        self.greeting_timer.timeout.connect(self.update_greeting)
+
+        self.greeting_end_timer = QTimer(self)
+        self.greeting_end_timer.setSingleShot(True)
+        self.greeting_end_timer.setInterval(2000)
+        self.greeting_end_timer.timeout.connect(self.finish_greeting)
 
         self.schedule_movement()
 
@@ -203,6 +227,27 @@ class PetWindow(QWidget):
             self.frameGeometry().top() + box_y,
         )
 
+    def get_top_left_hurtbox_point(self) -> QPoint:
+        if not self.current_hurtboxes:
+            return QPoint(
+                self.frameGeometry().left(),
+                self.frameGeometry().top(),
+            )
+
+        top_hurtbox = min(
+            self.current_hurtboxes,
+            key=lambda box: box[1],
+        )
+        box_x, box_y, _, _ = top_hurtbox
+
+        if self.physics.movement_direction < 0:
+            box_x = self.width() - box_x - top_hurtbox[2]
+
+        return QPoint(
+            self.frameGeometry().left() + box_x,
+            self.frameGeometry().top() + box_y,
+        )
+
     def get_taskbar_ground_y(self) -> int | None:
         screen = QApplication.primaryScreen()
         if screen is None:
@@ -311,6 +356,7 @@ class PetWindow(QWidget):
             self.chat_box.position_above(
                 self.frameGeometry(),
                 self.get_top_right_hurtbox_point(),
+                self.get_top_left_hurtbox_point(),
             )
 
         if settled:
@@ -329,7 +375,62 @@ class PetWindow(QWidget):
         self.physics.stop_autonomous_movement()
 
     def resume_autonomous_movement(self) -> None:
-        if self.drag_offset is None:
+        if self.drag_offset is None and not self.is_greeting:
+            self.schedule_movement()
+
+    def handle_chat_message(self, message: str) -> None:
+        normalized_message = message.strip().lower()
+        if normalized_message == "goodbye":
+            self.chat_box.close()
+            QApplication.closeAllWindows()
+            return
+
+        if normalized_message != "hello":
+            return
+
+        self.pause_autonomous_movement()
+        self.is_greeting = True
+        self.chat_box.close()
+        self.greeting_frame = 0
+        self.greeting_elapsed.restart()
+        self.update_greeting()
+        self.greeting_timer.start()
+        self.greeting_end_timer.start()
+
+    def update_greeting(self) -> None:
+        if not self.is_greeting:
+            return
+
+        greeting_pixmaps = (
+            self.left_greeting_pixmaps
+            if self.physics.movement_direction < 0
+            else self.greeting_pixmaps
+        )
+        self.pet.setPixmap(
+            greeting_pixmaps[
+                self.greeting_frame % len(greeting_pixmaps)
+            ]
+        )
+        self.greeting_frame += 1
+        self.resize(self.pet.sizeHint())
+
+    def finish_greeting(self) -> None:
+        self.greeting_timer.stop()
+        self.is_greeting = False
+        self.greeting_frame = 0
+        self.set_idle_sprite()
+
+        if self.get_taskbar_ground_y() == self.y():
+            self.chat_box.position_above(
+                self.frameGeometry(),
+                self.get_top_right_hurtbox_point(),
+                self.get_top_left_hurtbox_point(),
+            )
+            self.chat_box.show()
+            self.chat_box.raise_()
+            self.chat_box.activateWindow()
+            self.chat_box.message_input.setFocus()
+        else:
             self.schedule_movement()
 
     def update_movement_timer(self) -> None:
@@ -393,6 +494,7 @@ class PetWindow(QWidget):
             self.chat_box.position_above(
                 self.frameGeometry(),
                 self.get_top_right_hurtbox_point(),
+                self.get_top_left_hurtbox_point(),
             )
 
         if reached_target:
@@ -452,6 +554,7 @@ class PetWindow(QWidget):
                 self.chat_box.position_above(
                     self.frameGeometry(),
                     self.get_top_right_hurtbox_point(),
+                    self.get_top_left_hurtbox_point(),
                 )
             event.accept()
 
@@ -464,6 +567,7 @@ class PetWindow(QWidget):
                 self.chat_closed_on_press = False
                 self.click_press_position = None
                 self.dragged_since_press = False
+                self.schedule_movement()
                 event.accept()
                 return
 
@@ -484,6 +588,7 @@ class PetWindow(QWidget):
                 self.chat_box.position_above(
                     self.frameGeometry(),
                     self.get_top_right_hurtbox_point(),
+                    self.get_top_left_hurtbox_point(),
                 )
                 self.chat_box.show()
                 self.chat_box.raise_()
@@ -517,6 +622,8 @@ class PetWindow(QWidget):
         self.countdown_timer.stop()
         self.movement_timer.stop()
         self.gravity_timer.stop()
+        self.greeting_timer.stop()
+        self.greeting_end_timer.stop()
         if self.drag_offset is not None:
             QApplication.restoreOverrideCursor()
         self.chat_box.close()
