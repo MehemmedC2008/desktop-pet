@@ -1,0 +1,46 @@
+{
+  "image": "walk-2.png",
+  "frameWidth": 126,
+  "frameHeight": 136,
+  "columns": 1,
+  "rows": 1,
+  "layers": [
+    "hurtbox",
+    "hitbox"
+  ],
+  "frames": [
+    {
+      "frame": 0,
+      "boxes": [
+        {
+          "layer": "hurtbox",
+          "x": 31,
+          "y": 44,
+          "w": 62,
+          "h": 36
+        },
+        {
+          "layer": "hurtbox",
+          "x": 43,
+          "y": 80,
+          "w": 40,
+          "h": 35
+        },
+        {
+          "layer": "hurtbox",
+          "x": 39,
+          "y": 30,
+          "w": 50,
+          "h": 14
+        },
+        {
+          "layer": "hurtbox",
+          "x": 50,
+          "y": 21,
+          "w": 34,
+          "h": 8
+        }
+      ]
+    }
+  ]
+}

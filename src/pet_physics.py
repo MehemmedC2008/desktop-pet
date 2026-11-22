@@ -1,4 +1,5 @@
 from PyQt5.QtCore import QElapsedTimer
+import random
 
 
 class PetPhysics:
@@ -27,6 +28,11 @@ class PetPhysics:
         self.last_horizontal_velocity = 0.0
         self.last_vertical_velocity = 0.0
         self.drag_elapsed = QElapsedTimer()
+        self.movement_elapsed = QElapsedTimer()
+        self.movement_target_x: int | None = None
+        self.movement_direction = 0
+        self.walk_speed = 120
+        self.drag_threshold = 8
 
     def start_drag(self) -> None:
         self.horizontal_velocity = 0.0
@@ -71,6 +77,78 @@ class PetPhysics:
     def reset(self) -> None:
         self.horizontal_velocity = 0.0
         self.vertical_velocity = 0.0
+
+    def is_drag_movement(self, manhattan_distance: int) -> bool:
+        return manhattan_distance >= self.drag_threshold
+
+    def start_autonomous_movement(
+        self,
+        current_x: int,
+        width: int,
+        screen_left: int,
+        screen_right: int,
+    ) -> bool:
+        distance = random.randint(100, 200)
+        direction = random.choice((-1, 1))
+        target_x = current_x + (distance * direction)
+        right_edge = screen_right - width
+
+        if target_x < screen_left:
+            direction = 1
+            target_x = current_x + distance
+        elif target_x > right_edge:
+            direction = -1
+            target_x = current_x - distance
+
+        target_x = max(
+            screen_left,
+            min(target_x, right_edge),
+        )
+        if target_x == current_x:
+            return False
+
+        self.movement_target_x = target_x
+        self.movement_direction = -1 if target_x < current_x else 1
+        self.movement_elapsed.restart()
+        return True
+
+    def advance_autonomous_movement(
+        self,
+        current_x: int,
+        width: int,
+        screen_left: int,
+        screen_right: int,
+        elapsed_seconds: float,
+    ) -> tuple[int, bool]:
+        if self.movement_target_x is None:
+            return current_x, True
+
+        elapsed_seconds = min(elapsed_seconds, 1 / 60)
+        new_x = int(
+            round(
+                current_x
+                + (self.movement_direction * self.walk_speed * elapsed_seconds)
+            )
+        )
+
+        if self.movement_direction < 0:
+            new_x = max(self.movement_target_x, new_x)
+        else:
+            new_x = min(self.movement_target_x, new_x)
+
+        right_edge = screen_right - width
+        new_x = max(screen_left, min(new_x, right_edge))
+
+        reached_target = new_x == self.movement_target_x
+        if reached_target:
+            self.movement_target_x = None
+            self.movement_direction = 0
+
+        return new_x, reached_target
+
+    def stop_autonomous_movement(self) -> None:
+        self.movement_target_x = None
+        self.movement_direction = 0
 
     def has_motion(self, ground_y: int, current_y: int) -> bool:
         return (
