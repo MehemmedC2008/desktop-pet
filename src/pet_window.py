@@ -5,6 +5,8 @@ from PyQt5.QtCore import QElapsedTimer, QPoint, Qt, QTimer
 from PyQt5.QtGui import QCloseEvent, QMouseEvent, QPixmap, QTransform
 from PyQt5.QtWidgets import QApplication, QLabel, QWidget
 
+from pet_physics import PetPhysics
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RESOURCES_DIR = PROJECT_ROOT / "resources"
@@ -19,11 +21,12 @@ class PetWindow(QWidget):
         self.movement_direction = 0
         self.walk_frame = 0
         self.ground_y = 0
-        self.vertical_velocity = 0
+        self.last_drag_position: QPoint | None = None
         self.frame_interval_seconds = 1 / 60
         self.movement_elapsed = QElapsedTimer()
         self.gravity_elapsed = QElapsedTimer()
         self.walk_elapsed = QElapsedTimer()
+        self.physics = PetPhysics()
 
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
@@ -157,7 +160,8 @@ class PetWindow(QWidget):
         ground_y = self.get_taskbar_ground_y()
         if ground_y is None:
             self.gravity_timer.stop()
-            self.vertical_velocity = 0
+            self.physics.reset()
+            self.schedule_movement()
             return
 
         self.ground_y = ground_y
@@ -165,29 +169,33 @@ class PetWindow(QWidget):
         if self.drag_offset is not None:
             return
 
-        if self.y() >= ground_y:
-            self.move(self.x(), ground_y)
-            self.vertical_velocity = 0
-            self.gravity_timer.stop()
+        elapsed_seconds = self.gravity_elapsed.restart() / 1000
+
+        screen = QApplication.primaryScreen()
+        screen_geometry = (
+            screen.availableGeometry()
+            if screen is not None
+            else None
+        )
+        if screen_geometry is None:
             return
 
-        elapsed_seconds = min(
-            self.gravity_elapsed.restart() / 1000,
-            self.frame_interval_seconds,
-        )
-        self.vertical_velocity = min(
-            self.vertical_velocity + (1500 * elapsed_seconds),
-            800,
-        )
-        new_y = min(
-            int(self.y() + (self.vertical_velocity * elapsed_seconds)),
+        new_x, new_y, settled = self.physics.advance(
+            self.x(),
+            self.y(),
             ground_y,
+            screen_geometry.left(),
+            screen_geometry.right(),
+            screen_geometry.top(),
+            self.width(),
+            elapsed_seconds,
         )
-        self.move(self.x(), new_y)
+        self.move(new_x, new_y)
 
-        if new_y == ground_y:
-            self.vertical_velocity = 0
+        if settled:
             self.gravity_timer.stop()
+            self.set_idle_sprite()
+            self.schedule_movement()
 
     def schedule_movement(self) -> None:
         self.countdown_timer.stop()
@@ -284,10 +292,11 @@ class PetWindow(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.LeftButton:
             self.drag_offset = event.globalPos() - self.frameGeometry().topLeft()
+            self.last_drag_position = event.globalPos()
+            self.physics.start_drag()
             self.countdown_timer.stop()
             self.movement_timer.stop()
             self.gravity_timer.stop()
-            self.vertical_velocity = 0
             self.movement_target_x = None
             self.walk_frame = 0
             self.set_idle_sprite()
@@ -298,6 +307,13 @@ class PetWindow(QWidget):
         if self.drag_offset is not None and event.buttons() & Qt.LeftButton:
             position = event.globalPos() - self.drag_offset
             self.move(position.x(), position.y())
+
+            if self.last_drag_position is not None:
+                dx = event.globalPos().x() - self.last_drag_position.x()
+                dy = event.globalPos().y() - self.last_drag_position.y()
+                self.physics.update_drag_velocity(dx, dy)
+
+            self.last_drag_position = event.globalPos()
             event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -307,15 +323,18 @@ class PetWindow(QWidget):
             ground_y = self.get_taskbar_ground_y()
             if ground_y is not None:
                 self.ground_y = ground_y
-                if self.y() >= ground_y:
-                    self.move(self.x(), ground_y)
-                    self.vertical_velocity = 0
-                    self.gravity_timer.stop()
-                else:
-                    self.vertical_velocity = 0
+                self.physics.release()
+
+                if self.physics.has_motion(ground_y, self.y()):
                     self.gravity_elapsed.restart()
                     self.gravity_timer.start()
-            self.schedule_movement()
+                else:
+                    self.move(self.x(), ground_y)
+                    self.physics.reset()
+                    self.gravity_timer.stop()
+                    self.schedule_movement()
+
+            self.last_drag_position = None
             event.accept()
 
     def closeEvent(self, event: QCloseEvent) -> None:
