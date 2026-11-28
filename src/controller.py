@@ -1,10 +1,6 @@
 import requests
-import json
 import os
-import sys
-from pathlib import Path
 from dotenv import load_dotenv
-from requests.exceptions import HTTPError
 
 class Controller:
     def __init__(self):
@@ -16,7 +12,9 @@ class Controller:
         return self.__openRouterApiKey
 
     def getResponse(self, prompt, json=False):
-        prompt += self.getNotes()
+        notes = self.getNotes()
+        if notes:
+            prompt += "\n\n" + notes
         
         response = requests.post(
                   url="https://openrouter.ai/api/v1/responses",
@@ -27,19 +25,18 @@ class Controller:
                   json={
                     "model": "openrouter/free",
                     "input": prompt
-                  }
+                  },
+                  timeout=(10, 90)
                 )
-        try:
-          response.raise_for_status()
-        except HTTPError as e:
-          print(response.text)
-          sys.exit(1)
+        response.raise_for_status()
 
         return response.json() if json else response
 
     def getResponseText(self, response):
         if isinstance(response, str):
            response = self.getResponse(response, json=True)
+        elif isinstance(response, requests.Response):
+           response = response.json()
 
         texts = []
         for item in response.get("output", []):

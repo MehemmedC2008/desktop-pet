@@ -7,6 +7,7 @@ from PyQt5.QtGui import QCloseEvent, QMouseEvent, QPixmap, QTransform
 from PyQt5.QtWidgets import QApplication, QLabel, QWidget
 
 from chat_box import ChatBox
+from chat_worker import ChatResponseWorker
 from pet_physics import PetPhysics
 
 
@@ -36,8 +37,10 @@ class PetWindow(QWidget):
         self.is_greeting = False
         self.physics = PetPhysics()
         self.chat_box = ChatBox()
+        self.chat_response_worker: ChatResponseWorker | None = None
         self.chat_box.chat_closed.connect(self.resume_autonomous_movement)
         self.chat_box.message_sent.connect(self.handle_chat_message)
+        self.chat_box.size_changed.connect(self.update_chat_box_position)
         self.current_hurtboxes: tuple[tuple[int, int, int, int], ...] = ()
         self.sprite_crop_offset = (0, 0)
 
@@ -378,6 +381,14 @@ class PetWindow(QWidget):
         if self.drag_offset is None and not self.is_greeting:
             self.schedule_movement()
 
+    def update_chat_box_position(self) -> None:
+        if self.chat_box.isVisible():
+            self.chat_box.position_above(
+                self.frameGeometry(),
+                self.get_top_right_hurtbox_point(),
+                self.get_top_left_hurtbox_point(),
+            )
+
     def handle_chat_message(self, message: str) -> None:
         normalized_message = message.strip().lower()
         if normalized_message == "goodbye":
@@ -385,17 +396,42 @@ class PetWindow(QWidget):
             QApplication.closeAllWindows()
             return
 
-        if normalized_message != "hello":
+        if normalized_message == "clear":
+            self.chat_box.clear_conversation()
+            return
+
+        if normalized_message == "hello":
+            self.pause_autonomous_movement()
+            self.is_greeting = True
+            self.chat_box.close()
+            self.greeting_frame = 0
+            self.greeting_elapsed.restart()
+            self.update_greeting()
+            self.greeting_timer.start()
+            self.greeting_end_timer.start()
+            return
+
+        if self.chat_response_worker is not None:
             return
 
         self.pause_autonomous_movement()
-        self.is_greeting = True
-        self.chat_box.close()
-        self.greeting_frame = 0
-        self.greeting_elapsed.restart()
-        self.update_greeting()
-        self.greeting_timer.start()
-        self.greeting_end_timer.start()
+        self.chat_box.set_prompt_text(message)
+        self.chat_box.set_status_text("Thinking...")
+        self.chat_box.set_request_pending(True)
+
+        worker = ChatResponseWorker(message, self)
+        worker.response_ready.connect(self.chat_box.set_response_text)
+        worker.request_failed.connect(self.show_chat_error)
+        worker.finished.connect(self.clear_chat_response_worker)
+        worker.finished.connect(worker.deleteLater)
+        self.chat_response_worker = worker
+        worker.start()
+
+    def show_chat_error(self, message: str) -> None:
+        self.chat_box.set_response_text(f"OpenRouter request failed:\n{message}")
+
+    def clear_chat_response_worker(self) -> None:
+        self.chat_response_worker = None
 
     def update_greeting(self) -> None:
         if not self.is_greeting:
