@@ -16,23 +16,11 @@ responses in the chat box:
 OPEN_ROUTER_API_KEY=your-openrouter-api-key
 ```
 
-The `.env` file is excluded from Git; do not commit your API key.
+Chat requests run in a background thread. The chat box displays the response
+or an error when the request fails. Its width remains fixed while its height
+grows to fit the latest prompt and response, up to half the available screen
+height; longer transcripts can be scrolled.
 
-Click the pet while it is on the taskbar to open the chat box. Type a message
-and press **Enter** to send it. The following text commands are also available:
-
-- `hello` plays the pet's greeting animation.
-- `clear` clears the current chat transcript.
-- `goodbye` closes the application.
-
-## Project structure
-
-- `src/` contains the PyQt5 interface, pet movement, and chat integration.
-- `resources/pet/spriteFrames/` contains the pet's animation frames.
-- `resources/pet/hitbox/` contains the interaction hitbox data.
-- `resources/sounds/` contains sound assets.
-
-## License
-
-Personal, non-commercial use and modification are permitted. Redistribution and
-commercial use require permission; see [LICENSE.md](./LICENSE.md) for details.
+Enter `clear` in the chat box to erase the latest prompt and response.
+Prompts are right-aligned, replies are left-aligned, and a divider separates
+the transcript from the input field.
