@@ -1,3 +1,5 @@
+import html
+
 from PyQt5.QtCore import QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPolygon
 from PyQt5.QtWidgets import QApplication, QLineEdit, QTextBrowser, QWidget
@@ -9,7 +11,7 @@ class ChatBox(QWidget):
     size_changed = pyqtSignal()
 
     WIDTH = 336
-    BASE_HEIGHT = 89
+    BASE_HEIGHT = 93
 
     def __init__(self) -> None:
         super().__init__()
@@ -37,9 +39,10 @@ class ChatBox(QWidget):
         )
         self.response_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.response_view.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.response_view.document().setDocumentMargin(0)
         self.response_view.hide()
         self.message_input = QLineEdit(self)
-        self.message_input.setGeometry(22, 12, 292, 44)
+        self.message_input.setGeometry(22, 16, 292, 44)
         self.message_input.setPlaceholderText("Enter to send")
         self.message_input.setStyleSheet(
             "QLineEdit { color: #fff7dc;"
@@ -101,12 +104,14 @@ class ChatBox(QWidget):
         old_height = self.height()
         transcript = []
         if self.latest_prompt:
-            transcript.append(f"You: {self.latest_prompt}")
+            prompt = html.escape(self.latest_prompt).replace("\n", "<br>")
+            transcript.append(f'<p align="right"><b>You:</b> {prompt}</p>')
         if self.latest_response:
-            transcript.append(f"Pet: {self.latest_response}")
+            response = html.escape(self.latest_response).replace("\n", "<br>")
+            transcript.append(f'<p align="left"><b>Pet:</b> {response}</p>')
 
         if transcript:
-            self.response_view.setPlainText("\n\n".join(transcript))
+            self.response_view.setHtml("".join(transcript))
             self.response_view.setGeometry(22, 8, 292, 20)
             self.response_view.show()
             self.response_view.document().setTextWidth(
@@ -128,7 +133,7 @@ class ChatBox(QWidget):
             self.response_view.setGeometry(22, 8, 292, content_height)
             self.message_input.setGeometry(
                 22,
-                12 + content_height,
+                16 + content_height,
                 292,
                 44,
             )
@@ -139,7 +144,7 @@ class ChatBox(QWidget):
         else:
             self.response_view.clear()
             self.response_view.hide()
-            self.message_input.setGeometry(22, 12, 292, 44)
+            self.message_input.setGeometry(22, 16, 292, 44)
             self.setFixedHeight(self.BASE_HEIGHT)
 
         self.update()
@@ -177,6 +182,16 @@ class ChatBox(QWidget):
         painter.setBrush(fill)
         painter.drawRect(QRect(20, 2, 240, body_height - 4))
         painter.drawRect(QRect(12, 10, 256, body_height - 20))
+        if self.latest_prompt or self.latest_response:
+            separator_y = int((self.message_input.y() - 2) / 1.2)
+            painter.setBrush(outline)
+            for x, y_offset in ((13, -2), (16, 0), (13, 2)):
+                painter.drawRect(QRect(x, separator_y + y_offset, 3, 2))
+            painter.drawRect(QRect(18, separator_y - 1, 246, 3))
+            for x, y_offset in ((265, -2), (262, 0), (265, 2)):
+                painter.drawRect(QRect(x, separator_y + y_offset, 3, 2))
+            painter.setBrush(fill)
+
         if self.flipped:
             painter.drawRect(QRect(240, body_height - 2, 8, 4))
             painter.drawRect(QRect(256, body_height + 6, 4, 4))

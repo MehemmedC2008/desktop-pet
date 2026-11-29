@@ -22,3 +22,5 @@ grows to fit the latest prompt and response, up to half the available screen
 height; longer transcripts can be scrolled.
 
 Enter `clear` in the chat box to erase the latest prompt and response.
+Prompts are right-aligned, replies are left-aligned, and a divider separates
+the transcript from the input field.
